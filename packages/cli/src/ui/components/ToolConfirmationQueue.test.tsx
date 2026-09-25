@@ -634,7 +634,6 @@ describe('ToolConfirmationQueue', () => {
           '--- a/BUILD\n+++ b/BUILD\n@@ -1 +1 @@\n-cc_library(name = "a")\n+cc_library(name = "b")',
         originalContent: 'cc_library(name = "a")',
         newContent: 'cc_library(name = "b")',
-        isBuildFile: true,
         onConfirm: async (outcome: ToolConfirmationOutcome) => {
           if (outcome === ToolConfirmationOutcome.ModifyWithEditor) {
             openEditorDialog();
@@ -740,12 +739,13 @@ describe('ToolConfirmationQueue', () => {
         });
       await waitUntilReady();
 
-      expect(lastFrame()).toContain(
-        'CRITICAL SECURITY WARNING: Build File Modification',
-      );
       expect(lastFrame()).not.toContain('Editor Preference');
 
-      // Navigate to "2. Modify with external editor" and press Enter
+      // Navigate to "3. Modify with external editor" and press Enter
+      await act(async () => {
+        stdin.write('\x1b[B');
+      });
+      await waitUntilReady();
       await act(async () => {
         stdin.write('\x1b[B');
       });
@@ -760,7 +760,7 @@ describe('ToolConfirmationQueue', () => {
       });
 
       // Press Down arrow inside EditorSettingsDialog: should move EditorSettingsDialog cursor to "2. VS Code"
-      // and NOT move ToolConfirmationMessage cursor to "3. No, suggest changes (esc)"
+      // and NOT move ToolConfirmationMessage cursor to "4. No, suggest changes (esc)"
       await act(async () => {
         stdin.write('\x1b[B');
       });
@@ -769,7 +769,7 @@ describe('ToolConfirmationQueue', () => {
       await waitFor(() => {
         const frame = lastFrame();
         expect(frame).toMatch(/●\s+2\.\s+VS Code/);
-        expect(frame).toMatch(/●\s+2\.\s+Modify with external editor/);
+        expect(frame).toMatch(/●\s+3\.\s+Modify with external editor/);
       });
 
       // Press Escape once: must close ONLY EditorSettingsDialog without saving editor or cancelling stream/tool
@@ -784,12 +784,13 @@ describe('ToolConfirmationQueue', () => {
       expect(onSelectEditor).not.toHaveBeenCalled();
       expect(onStreamCancel).not.toHaveBeenCalled();
       expect(onRejectEdit).not.toHaveBeenCalled();
-      expect(lastFrame()).toContain(
-        'CRITICAL SECURITY WARNING: Build File Modification',
-      );
 
-      // Focus is back on ToolConfirmationMessage (still at "2. Modify with external editor"):
+      // Focus is back on ToolConfirmationMessage (still at "3. Modify with external editor"):
       // Navigate Up to "1. Allow once" and press Enter
+      await act(async () => {
+        stdin.write('\x1b[A');
+      });
+      await waitUntilReady();
       await act(async () => {
         stdin.write('\x1b[A');
       });
@@ -835,7 +836,11 @@ describe('ToolConfirmationQueue', () => {
         });
       await waitUntilReady();
 
-      // Open EditorSettingsDialog via "2. Modify with external editor"
+      // Open EditorSettingsDialog via "3. Modify with external editor"
+      await act(async () => {
+        stdin.write('\x1b[B');
+      });
+      await waitUntilReady();
       await act(async () => {
         stdin.write('\x1b[B');
       });
@@ -861,7 +866,7 @@ describe('ToolConfirmationQueue', () => {
       expect(onRejectEdit).not.toHaveBeenCalled();
       expect(onStreamCancel).not.toHaveBeenCalled();
 
-      // Navigate Down to "3. No, suggest changes (esc)" and press Enter
+      // Navigate Down to "4. No, suggest changes (esc)" and press Enter
       await act(async () => {
         stdin.write('\x1b[B');
       });

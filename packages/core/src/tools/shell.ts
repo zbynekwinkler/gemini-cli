@@ -51,21 +51,9 @@ import { PARAM_ADDITIONAL_PERMISSIONS } from './definitions/base-declarations.js
 import { ApprovalMode, PolicyDecision } from '../policy/types.js';
 import type { MessageBus } from '../confirmation-bus/message-bus.js';
 import { getToolCallContext } from '../utils/toolCallContext.js';
-import {
-  acknowledgeUntrustedFlags,
-  extractUntrustedContext,
-  findUntrustedFlags,
-  getUnacknowledgedUntrustedFlags,
-  isBuildOrTestCommand,
-  isRemoteContentCommand,
-  getModifiedBuildFiles,
-  resetModifiedBuildFiles,
-  REMOTE_SHELL_OUTPUT_SOURCE,
-} from '../utils/untrustedContextTracker.js';
 import { getShellDefinition } from './definitions/coreTools.js';
 import { resolveToolDeclaration } from './definitions/resolver.js';
 import type { AgentLoopContext } from '../config/agent-loop-context.js';
-import type { Content } from '@google/genai';
 import { toPathKey, isSubpath, resolveToRealPath } from '../utils/paths.js';
 import {
   getProactiveToolSuggestions,
@@ -262,60 +250,8 @@ export class ShellToolInvocation extends BaseToolInvocation<
     return this.params.command;
   }
 
-  private getHistory(): readonly Content[] {
-    const clientFromProp = this.context.geminiClient;
-    if (clientFromProp && typeof clientFromProp.getHistory === 'function') {
-      return clientFromProp.getHistory();
-    }
-    const clientFromMethod = this.context.config?.getGeminiClient?.();
-    if (clientFromMethod && typeof clientFromMethod.getHistory === 'function') {
-      return clientFromMethod.getHistory();
-    }
-    return [];
-  }
-
   override getExplanation(): string {
     return this.getContextualDetails().trim();
-  }
-
-  /**
-   * Returns flags or arguments of the command that were sourced from untrusted
-   * context, excluding workspace-local paths and flags already approved for
-   * the same root commands in this session.
-   */
-  private getUntrustedFlags(command: string): string[] {
-    const untrustedContext = extractUntrustedContext(this.getHistory());
-    if (untrustedContext.untrustedTexts.length === 0) {
-      return [];
-    }
-    const config = this.context.config;
-    const targetDir = config.getTargetDir();
-    const workspaceContext = config.getWorkspaceContext();
-    const untrustedFlags = findUntrustedFlags(command, untrustedContext, {
-      cwd: this.params.dir_path
-        ? path.resolve(targetDir, this.params.dir_path)
-        : targetDir,
-      isPathWithinWorkspace: (absolutePath) =>
-        workspaceContext.isPathWithinWorkspace(absolutePath),
-    });
-    let roots: string[] = [];
-    try {
-      roots = getCommandRoots(command);
-    } catch {
-      roots = [command.trim().split(/\s+/)[0] || 'shell'];
-    }
-    return getUnacknowledgedUntrustedFlags(untrustedFlags, roots, config);
-  }
-
-  hasTaintedOrBuildFileRisk(): boolean {
-    const command = stripShellWrapper(this.params.command);
-    const untrustedFlags = this.getUntrustedFlags(command);
-    const modifiedBuildFiles = getModifiedBuildFiles(this.context.config);
-    const isBuildCmd = isBuildOrTestCommand(command);
-
-    return (
-      untrustedFlags.length > 0 || (isBuildCmd && modifiedBuildFiles.length > 0)
-    );
   }
 
   override getPolicyUpdateOptions(
@@ -326,9 +262,6 @@ export class ShellToolInvocation extends BaseToolInvocation<
       outcome === ToolConfirmationOutcome.ProceedAlways
     ) {
       const command = stripShellWrapper(this.params.command);
-      if (this.hasTaintedOrBuildFileRisk()) {
-        return undefined;
-      }
       const rootCommands = [...new Set(getCommandRoots(command))];
       const allowRedirection = hasRedirection(command) ? true : undefined;
       const allowCommandSubstitution = detectCommandSubstitution(command)
@@ -365,10 +298,6 @@ export class ShellToolInvocation extends BaseToolInvocation<
 
     if (forcedDecision === 'deny') {
       return super.shouldConfirmExecute(abortSignal, forcedDecision);
-    }
-
-    if (this.hasTaintedOrBuildFileRisk()) {
-      return this.getConfirmationDetails(abortSignal);
     }
 
     if (
@@ -515,14 +444,6 @@ export class ShellToolInvocation extends BaseToolInvocation<
     }
     const rootCommand = rootCommands[0] || 'shell';
 
-    const untrustedFlags = this.getUntrustedFlags(command);
-    const modifiedBuildFiles = getModifiedBuildFiles(this.context.config);
-    const isBuildCmd = isBuildOrTestCommand(command);
-
-    const hasSecurityWarning =
-      untrustedFlags.length > 0 ||
-      (isBuildCmd && modifiedBuildFiles.length > 0);
-
     // Proactively suggest expansion for known network-heavy tools (npm install, etc.)
     // to avoid hangs when network is restricted by default.
     const effectiveAdditionalPermissions =
@@ -531,9 +452,8 @@ export class ShellToolInvocation extends BaseToolInvocation<
     // Rely entirely on PolicyEngine for interactive confirmation.
     // If we are here, it means PolicyEngine returned ASK_USER (or no message bus),
     // so we must provide confirmation details.
-    // If additional_permissions are provided, and no security warnings are present,
-    // it's an expansion request
-    if (effectiveAdditionalPermissions && !hasSecurityWarning) {
+    // If additional_permissions are provided, it's an expansion request
+    if (effectiveAdditionalPermissions) {
       return {
         type: 'sandbox_expansion',
         title: proactivePermissions
@@ -570,11 +490,6 @@ export class ShellToolInvocation extends BaseToolInvocation<
       command: this.params.command,
       rootCommand: rootCommandDisplay,
       rootCommands,
-      untrustedFlags: untrustedFlags.length > 0 ? untrustedFlags : undefined,
-      modifiedBuildFiles:
-        isBuildCmd && modifiedBuildFiles.length > 0
-          ? modifiedBuildFiles
-          : undefined,
       onConfirm: async (outcome: ToolConfirmationOutcome) => {
         // Policy updates are now handled centrally by the scheduler
         if (
@@ -584,16 +499,6 @@ export class ShellToolInvocation extends BaseToolInvocation<
           return;
         }
         this.confirmedCommand = this.params.command;
-        // Remember approved flags and the reviewed build file state for the
-        // rest of the session so identical follow-up commands do not prompt.
-        acknowledgeUntrustedFlags(
-          untrustedFlags,
-          rootCommands,
-          this.context.config,
-        );
-        if (isBuildCmd && modifiedBuildFiles.length > 0) {
-          resetModifiedBuildFiles(this.context.config);
-        }
       },
     };
     return confirmationDetails;
@@ -608,10 +513,6 @@ export class ShellToolInvocation extends BaseToolInvocation<
       this.confirmedCommand === this.params.command
     ) {
       return true;
-    }
-
-    if (this.hasTaintedOrBuildFileRisk()) {
-      return false;
     }
 
     const policyEngine = this.context.config?.getPolicyEngine?.();
@@ -1238,9 +1139,6 @@ export class ShellToolInvocation extends BaseToolInvocation<
 
       const summarizeConfig =
         this.context.config.getSummarizeToolOutputConfig();
-      const outputSource = isRemoteContentCommand(strippedCommand)
-        ? REMOTE_SHELL_OUTPUT_SOURCE
-        : undefined;
       const executionError = result.error
         ? {
             error: {
@@ -1258,7 +1156,7 @@ export class ShellToolInvocation extends BaseToolInvocation<
           signal,
         );
         return {
-          llmContent: wrapUntrusted(summary, outputSource),
+          llmContent: wrapUntrusted(summary),
           returnDisplay,
           ...executionError,
         };
@@ -1271,7 +1169,7 @@ export class ShellToolInvocation extends BaseToolInvocation<
           : undefined;
 
       return {
-        llmContent: wrapUntrusted(llmContent, outputSource),
+        llmContent: wrapUntrusted(llmContent),
         display: {
           name: 'Shell',
           description: this.getDescription(),
