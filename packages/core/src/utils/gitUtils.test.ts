@@ -81,9 +81,9 @@ describe('gitUtils', () => {
       expect(safeEnv['GIT_CONFIG_KEY_4']).toBe('core.pager');
       expect(safeEnv['GIT_CONFIG_VALUE_4']).toBe('cat');
       expect(safeEnv['GIT_CONFIG_KEY_5']).toBe('core.editor');
-      expect(safeEnv['GIT_CONFIG_VALUE_5']).toBe('');
+      expect(safeEnv['GIT_CONFIG_VALUE_5']).toBe('true');
       expect(safeEnv['GIT_CONFIG_KEY_6']).toBe('sequence.editor');
-      expect(safeEnv['GIT_CONFIG_VALUE_6']).toBe('');
+      expect(safeEnv['GIT_CONFIG_VALUE_6']).toBe('true');
     });
 
     it('should bypass system config and credential helper isolation in trusted workspaces', () => {
@@ -103,9 +103,9 @@ describe('gitUtils', () => {
       expect(safeEnv['GIT_CONFIG_KEY_0']).toBe('core.pager');
       expect(safeEnv['GIT_CONFIG_VALUE_0']).toBe('cat');
       expect(safeEnv['GIT_CONFIG_KEY_1']).toBe('core.editor');
-      expect(safeEnv['GIT_CONFIG_VALUE_1']).toBe('');
+      expect(safeEnv['GIT_CONFIG_VALUE_1']).toBe('true');
       expect(safeEnv['GIT_CONFIG_KEY_2']).toBe('sequence.editor');
-      expect(safeEnv['GIT_CONFIG_VALUE_2']).toBe('');
+      expect(safeEnv['GIT_CONFIG_VALUE_2']).toBe('true');
     });
 
     it('should override interactive prompt environment variables from baseEnv', () => {

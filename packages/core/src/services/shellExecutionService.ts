@@ -647,8 +647,8 @@ export class ShellExecutionService {
     }
     defaultGitOverrides.push(
       ['core.pager', 'cat'],
-      ['core.editor', ''],
-      ['sequence.editor', ''],
+      ['core.editor', 'true'],
+      ['sequence.editor', 'true'],
     );
 
     for (const [overrideKey, overrideVal] of defaultGitOverrides) {
